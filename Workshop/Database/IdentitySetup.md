@@ -23,10 +23,17 @@ The admin user manager is available at `/admin/users` after signing in with the 
 
 ## Azure App Service with Managed Identity
 
-For a non-development deployment, configure the App Service setting `ConnectionStrings__MinistryLabBudget` using the connection string name's environment-variable form. Use the existing database and a connection string with this shape (replace placeholders with the actual server and database names; this example contains no credentials):
+### Azure SQL and App Service configuration
 
-```text
-Server=tcp:<sql-server>.database.windows.net,1433;Initial Catalog=MinistryLab_Day4_DB;Encrypt=True;TrustServerCertificate=False;Authentication=Active Directory Managed Identity
-```
+Keep local settings in the ignored `Workshop/appsettings.Development.json`; do not replace them with Azure values. For Azure, use a Linux App Service with the .NET 10 stack and set `ASPNETCORE_ENVIRONMENT=Production`. Configure these as App Service **Application settings** (environment variables), not in source control:
 
-Enable a system-assigned or user-assigned managed identity for the App Service, create the corresponding database user in the existing SQL database, and grant the least-privilege data permissions required by the app. For a user-assigned identity, configure its client ID using the SqlClient-supported connection-string option. No administrator bootstrap secrets are needed in App Service. The app requires the pre-migrated Identity schema and existing administrator account; it performs no production migration. `AllowedHosts` is no longer restricted to `localhost`; set it to the intended host names through deployment configuration when applying host filtering.
+- `ConnectionStrings__MinistryLabBudget` = `Server=tcp:<sql-server>.database.windows.net,1433;Initial Catalog=MinistryLabDB;Encrypt=True;TrustServerCertificate=False;Authentication=Active Directory Managed Identity`
+- `WEBSITE_RUN_FROM_PACKAGE` = `1`
+
+Enable the App Service system-assigned managed identity. In Azure SQL, configure a Microsoft Entra administrator, allow the App Service to reach the SQL server (firewall outbound IPs or private endpoint/VNet), and create a database principal for the App Service identity in `MinistryLabDB`. Grant the database permissions required by the app. As a basic broad starting point, `db_datareader` and `db_datawriter` cover the app's business tables and Identity role maintenance; replace them with reviewed, table-specific grants where least privilege is required. Do not put SQL passwords, publish profiles, or administrator credentials in the repository.
+
+The Azure database must contain the migrated `dbo` business schema, `dbo.vw_BudgetBalances`, and the Identity tables, with `ApplicationIdentityDbContext`'s migration recorded in `__EFMigrationsHistory`. Production deliberately does not run EF migrations or create/bootstrap an administrator. Migrate the database and verify the existing administrator before switching App Service traffic. The application validates that non-Development connections target `MinistryLabDB`, use Managed Identity, and validate the SQL TLS certificate. Production authentication cookies are HTTPS-only. Enable WebSockets for Blazor Interactive Server in App Service.
+
+### GitHub Actions deployment
+
+The manual workflow `.github/workflows/deploy-app-service.yml` builds and publishes the app and deploys only when explicitly run via **Actions > Deploy to Azure App Service > Run workflow**. Configure GitHub repository variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, and `AZURE_WEBAPP_NAME`; configure an Azure federated credential for this repository/workflow and grant its deployment identity permission to deploy to that App Service. This deployment identity is separate from the App Service's runtime managed identity, which accesses SQL. No deployment occurs until the workflow is manually invoked.

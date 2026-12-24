@@ -15,16 +15,29 @@ var sql = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(connectionStri
 if (builder.Environment.IsDevelopment())
 {
     // Fail before opening a connection if a local override targets another environment.
-    if (sql.InitialCatalog != "MinistryLab_Day4_DB" || sql.DataSource != "localhost" || !sql.IntegratedSecurity)
-        throw new InvalidOperationException("Development requires its dedicated local database and Windows authentication.");
+    if (sql.InitialCatalog != "MInistryLab_Day4_DB"
+        || sql.DataSource != @"localhost\SQLEXPRESS"
+        || !sql.IntegratedSecurity)
+        throw new InvalidOperationException("Development requires localhost\\SQLEXPRESS, the MInistryLab_Day4_DB database, and Windows authentication.");
 }
 else
 {
+    if (sql.InitialCatalog != "MinistryLabDB")
+        throw new InvalidOperationException("Non-development environments must connect to the Azure SQL database MinistryLabDB.");
     if (sql.Authentication != Microsoft.Data.SqlClient.SqlAuthenticationMethod.ActiveDirectoryManagedIdentity)
         throw new InvalidOperationException("Non-development environments require SQL Server Active Directory Managed Identity authentication.");
     if (!sql.Encrypt || sql.TrustServerCertificate)
         throw new InvalidOperationException("Non-development SQL connections must use encryption and validate the server certificate.");
 }
+
+builder.Services.ConfigureApplicationCookie(options =>
+{
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Lax;
+    options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+        ? CookieSecurePolicy.SameAsRequest
+        : CookieSecurePolicy.Always;
+});
 
 // Keep Identity's tables in the same database but in a separate context so existing financial tables are untouched.
 builder.Services.AddDbContextFactory<BudgetDbContext>(options => options.UseSqlServer(connectionString));
